@@ -1,0 +1,24 @@
+#!/bin/sh
+# Run exactly one action as the active local user. Never write a user's
+# dconf as root, activate other accounts, or schedule a job for next boot.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+case ${1:-} in
+    on|off|refresh) ;;
+    *) exit 2;;
+esac
+sid=$(loginctl show-seat seat0 -p ActiveSession | sed -n 's/^ActiveSession=//p')
+case "$sid" in ''|*[!a-zA-Z0-9]*) exit 1;; esac
+info=$(loginctl show-session "$sid" -p User -p Active -p Remote -p Class)
+for field in Active=yes Remote=no Class=user; do
+    printf '%s\n' "$info" | grep -Fxq "$field" || exit 1
+done
+uid=$(printf '%s\n' "$info" | sed -n 's/^User=//p')
+case "$uid" in ''|*[!0-9]*) exit 1;; esac
+test "$uid" -ge 100000
+name=$(getent passwd "$uid" | cut -d: -f1)
+case "$name" in ''|-*|*[!a-zA-Z0-9_.-]*) exit 1;; esac
+test "$(id -u "$name")" = "$uid"
+test -S "/run/user/$uid/dbus/user_bus_socket"
+exec /bin/su -s /bin/sh "$name" -c "/bin/sh /usr/share/callback-compact/user-session $1"

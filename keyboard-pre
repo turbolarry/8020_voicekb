@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+dir=/usr/share/maliit/plugins/com/jolla/layouts
+check() {
+    test -f "$1" && test ! -L "$1" && test "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" || {
+        echo "Unexpected or missing $1. No changes made." >&2; exit 1
+    }
+}
+check /usr/share/keypad/en.sqlite 3dca235b2b9af132a85787354a7501f2d6da59314b191dfd480072e0fd7adea5
+check "$dir/en.qml" 82c7f4fb8e85fa8b8d26aa3f05018faef94806d796d5e3643828819c801530b6
+# Do not silently adopt a manual installation, even when the files match.
+if test "$1" = 1; then
+    for name in callback_compact.qml layouts_callback_compact.conf; do
+        if test -e "$dir/$name" || test -L "$dir/$name"; then
+            echo "Manual Compact installation found. Back it up and remove it before installing." >&2
+            exit 1
+        fi
+    done
+fi
+if test -e "$dir/callback_compact.qml" || test -L "$dir/callback_compact.qml"; then
+    check "$dir/callback_compact.qml" de7ecb25080a09b9bb10e2b8e3588d0ec03df1baf242e5d31dade9fb77386a98
+fi
+if test -e "$dir/layouts_callback_compact.conf" || test -L "$dir/layouts_callback_compact.conf"; then
+    check "$dir/layouts_callback_compact.conf" 1ccdd3eda9820b0f1ec3e379d39cff7bf8d5d33726efec0854d4ac14b8a98ef0
+fi

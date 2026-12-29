@@ -1,0 +1,7 @@
+build/
+dist/
+*.rpm
+*.sqlite
+*.bin
+*.pcm
+.DS_Store

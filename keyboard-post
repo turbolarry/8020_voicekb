@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+umask 077
+dir=/usr/share/maliit/plugins/com/jolla/layouts
+src=/usr/libexec/callback-compact
+tmp=$(mktemp "$dir/.compact.XXXXXXXX")
+trap 'rm -f "$tmp"' EXIT
+cat "$src/head" > "$tmp"
+"$src/word-index" >> "$tmp"
+cat "$src/tail" >> "$tmp"
+test "$(sha256sum "$tmp" | cut -d' ' -f1)" = de7ecb25080a09b9bb10e2b8e3588d0ec03df1baf242e5d31dade9fb77386a98
+chmod 644 "$tmp"
+mv -f "$tmp" "$dir/callback_compact.qml"
+trap - EXIT
+action=refresh
+if [ "$1" = 1 ]; then action=on; fi
+/bin/sh /usr/share/callback-compact/session "$action" || echo 'Restart and enable English · Compact under Text input.'

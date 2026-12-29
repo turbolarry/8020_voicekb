@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.callback8020.Dictation
+Exec=/bin/false
+SystemdService=callback-compact-voice.service

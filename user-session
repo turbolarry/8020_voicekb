@@ -1,0 +1,69 @@
+#!/bin/sh
+# Only manage the caller's layout list and this package's own voice unit.
+set -eu
+uid=$(id -u)
+test "$uid" -ge 100000
+export XDG_RUNTIME_DIR="/run/user/$uid"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/user_bus_socket"
+root=/sailfish/text_input
+get() { dconf read "$root/$1"; }
+name=callback_compact.qml
+before=$(get enabled_layouts)
+current=$(get active_layout)
+previous=$(get previous_layout)
+layouts=$before
+active=$current
+prior=$previous
+systemctl --user daemon-reload
+case "$1" in
+    on)
+        # Leave the current language alone. Only opt in beside stock English.
+        case "$before" in
+            *"'$name'"*) ;;
+            *"'en.qml'"*) layouts=$(printf '%s\n' "$before" | sed "s/'en[.]qml'/'en.qml', '$name'/");;
+        esac;;
+    refresh) ;; # Preserve a deliberate disable during an update.
+    off)
+        layouts=$(printf '%s\n' "$before" | sed "s/, 'callback_compact[.]qml'//g;s/'callback_compact[.]qml', //g")
+        case "$before $current $previous" in
+            *"'$name'"*)
+                case "$layouts" in
+                    "['$name']"|"[]"|""|"@as []") layouts="['en.qml']";;
+                    "['emojis.qml']") layouts="['en.qml', 'emojis.qml']";;
+                esac
+                case "$layouts" in *"'$name'"*) exit 1;; esac
+                case "$current" in
+                    "'$name'"|"'emojis.qml'"|"")
+                        case "$layouts" in
+                            *"'en.qml'"*) active="'en.qml'";;
+                            *) active=$(printf '%s' "$layouts" | grep -oE "'[a-zA-Z0-9._+-]+[.]qml'" | grep -vFx "'emojis.qml'" | head -1)
+                               test -n "$active";;
+                        esac;;
+                esac
+                if [ "$previous" = "'$name'" ]; then prior=$active; fi;;
+        esac;;
+    *) exit 2;;
+esac
+
+if [ "$layouts" != "$before" ] || [ "$active" != "$current" ] || [ "$prior" != "$previous" ]; then
+    test "$(get enabled_layouts)" = "$before"
+    test "$(get active_layout)" = "$current"
+    test "$(get previous_layout)" = "$previous"
+    {
+        echo '[/]'
+        printf 'enabled_layouts=%s\n' "$layouts"
+        if [ "$active" != "$current" ]; then printf 'active_layout=%s\n' "$active"; fi
+        if [ "$prior" != "$previous" ]; then printf 'previous_layout=%s\n' "$prior"; fi
+    } | dconf load "$root/"
+    test "$(get enabled_layouts)" = "$layouts"
+fi
+if [ "$1" = off ]; then
+    case "$(get active_layout) $(get previous_layout) $(get enabled_layouts)" in
+        *"'$name'"*) exit 1;;
+    esac
+fi
+# Recover cleanly when the voice helper was running during an update or uninstall.
+systemctl --user stop callback-compact-voice.service
+if systemctl --user is-active --quiet maliit-server.service; then
+    systemctl --user restart maliit-server.service
+fi

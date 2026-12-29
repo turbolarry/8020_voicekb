@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ "$1" = 0 ]; then
+    /bin/sh /usr/share/callback-compact/session off || {
+        echo 'Select English, turn off Compact and retry with the phone unlocked.'
+        exit 1
+    }
+fi

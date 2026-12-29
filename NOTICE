@@ -1,0 +1,21 @@
+Compact for Callback 8020 • 1.0.0
+Independent, modified keyboard integration. No affiliation with or endorsement by
+Commodore, Jolla, or FUTO. For free, noncommercial use and sharing only.
+Retain the accompanying licenses and notices. Do not sell this package.
+
+The English keyboard layout is adapted from the BSD-licensed English layout
+supplied by Jolla. Its original license is retained in the layout source.
+Modifications include sizing, touch handling, spelling, selection and dictation.
+The launcher, keypad and stock dictionary are not included. The spelling table
+is built locally from the recipient's installed tt9-dictionary-en database.
+Its notices are in /usr/share/licenses/tt9-dictionary-en-1.4 on that phone.
+
+An independent Go session-bus bridge communicates with the local audio server.
+The unmodified ARM64 voice worker is from HtheB/futo-keyboard-sailfish v0.9.6.
+The unmodified Multilingual-39 model and voice implementation come from FUTO
+Voice Input. See UPSTREAM.md, MODIFIED-NOTICE.md and the included licenses.
+The port's notice covers its full project. This RPM only uses its voice subset.
+https://github.com/HtheB/futo-keyboard-sailfish/releases/tag/v0.9.6
+https://github.com/futo-org/voice-input
+The voice worker uses a modified whisper.cpp implementation. Its upstream
+MIT license and related copyright notices are included with this package.

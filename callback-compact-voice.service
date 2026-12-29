@@ -1,0 +1,13 @@
+[Unit]
+Description=8020 Voice Keyboard offline dictation
+
+[Service]
+Type=dbus
+BusName=org.callback8020.Dictation
+ExecStart=/usr/libexec/callback-compact/dictation-arm64
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+StandardOutput=null
+StandardError=null
+TimeoutStopSec=3

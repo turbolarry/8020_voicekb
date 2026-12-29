@@ -1,0 +1,703 @@
+/*
+ * Copyright (C) 2012-2013 Jolla ltd and/or its subsidiary(-ies). All rights reserved.
+ *
+ * Contact: Pekka Vuorela <pekka.vuorela@jollamobile.com>
+ *
+ * Redistribution and use in source and binary forms, with or without modification,
+ * are permitted provided that the following conditions are met:
+ *
+ * Redistributions of source code must retain the above copyright notice, this list
+ * of conditions and the following disclaimer.
+ * Redistributions in binary form must reproduce the above copyright notice, this list
+ * of conditions and the following disclaimer in the documentation and/or other materials
+ * provided with the distribution.
+ * Neither the name of Jolla Ltd nor the names of its contributors may be
+ * used to endorse or promote products derived from this software without specific
+ * prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY
+ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL
+ * THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ */
+
+// 8020 adaptation. Preserve native shift, accent, symbol and enter actions.
+import QtQuick 2.6
+import com.meego.maliitquick 1.0
+import com.jolla.keyboard 1.0
+import Sailfish.Silica 1.0
+import Nemo.DBus 2.0
+import ".."
+
+KeyboardLayout {
+    id: compact
+    splitSupported: false
+    useTopItem: false
+    // Leave the native half-second spacebar picker and downward hide intact.
+    allowSwipeGesture: false
+    // The host re-enables interactive at the end of a touch sequence. Keep
+    // its horizontal paging threshold beyond the entire 8020 screen even then.
+    property QtObject swipeDistance: Binding {
+        target: keyboard
+        property: "dragThreshold"
+        when: keyboard.layout === compact
+        value: 4096
+    }
+    property QtObject thumbGuard: Connections {
+        target: keyboard
+        onLastPressedKeyChanged: {
+            if (keyboard.layout === compact && keyboard.lastPressedKey)
+                keyboard.cancelGesture()
+        }
+    }
+    // Read portraitMode directly. An intermediate binding may still have the
+    // previous orientation when KeyboardLayout.updateSizes() runs.
+    onKeyHeightChanged: {
+        var cap = portraitMode ? 64 : 55
+        if (keyHeight > cap) keyHeight = cap
+    }
+    property string phase: "typing"
+    property string token: ""
+    property int serial: 0
+    property int level: 0
+    property bool awaiting: false
+    readonly property bool folded: phase !== "typing"
+    readonly property bool permitted: visible && MInputMethodQuick.active && keyboard.layout === compact
+        && MInputMethodQuick.contentType === Maliit.FreeTextContentType
+        && !MInputMethodQuick.hiddenText && !MInputMethodQuick.extensions.privateMode
+        && !MInputMethodQuick.extensions.incognitoMode
+    onPermittedChanged: if (!permitted && token) abandon()
+
+    property QtObject speech: DBusInterface {
+        bus: DBus.SessionBus
+        service: "org.callback8020.Dictation"
+        path: "/Dictation"
+        iface: "org.callback8020.Dictation"
+    }
+    function call(method, id, success, fail) {
+        speech.typedCall(method, [{type:"s", value:id}], success, fail)
+    }
+    function cancelId(id) {
+        if (id) call("Cancel", id, function() {}, function() {})
+    }
+    function abandon() {
+        var old = token
+        token = ""
+        phase = "typing"
+        level = 0
+        awaiting = false
+        cancelId(old)
+    }
+    function failed(id) {
+        if (id !== token) return
+        abandon()
+        phase = "unavailable"
+    }
+    function begin() {
+        if (!permitted || folded) return
+        var id = Date.now().toString() + "-" + (++serial)
+        token = id
+        phase = "starting"
+        call("Start", id, function(ok) {
+            if (id !== token || !permitted) { if (ok) cancelId(id); return }
+            if (ok) phase = "listening"
+            else failed(id)
+        }, function() { failed(id) })
+    }
+    function finish() {
+        if (phase !== "listening" || !permitted) return
+        var id = token
+        phase = "processing"
+        call("Finish", id, function(result) {
+            if (token !== id || !permitted) return
+            token = ""
+            awaiting = false
+            level = 0
+            var text = String(result || "").trim()
+            phase = text ? "typing" : "empty"
+            if (text) {
+                MInputMethodQuick.sendCommit(text)
+                keyboard.resetShift()
+            }
+        }, function() { failed(id) })
+    }
+    function poll() {
+        if (phase !== "listening" || awaiting) return
+        awaiting = true
+        var id = token
+        call("State", id, function(value) {
+            if (id !== token || phase !== "listening") return
+            awaiting = false
+            if (value === 6) finish()
+            else if (value < 0) failed(id)
+            else level = value
+        }, function() { if (phase === "listening") failed(id) })
+    }
+    property QtObject meter: Timer {
+        interval: 130
+        repeat: true
+        running: compact.phase === "listening"
+        onTriggered: compact.poll()
+    }
+    property QtObject timeout: Timer {
+        interval: compact.phase === "listening" ? 32000 : compact.phase === "processing" ? 20000 : compact.phase === "starting" ? 4500 : 1700
+        running: compact.folded
+        onTriggered: compact.abandon()
+    }
+    onPhaseChanged: if (timeout && folded) timeout.restart()
+    property QtObject editorEvents: Connections {
+        target: MInputMethodQuick
+        onFocusTargetChanged: if (compact.folded) compact.abandon()
+        onInputMethodReset: if (compact.token) compact.abandon()
+        onCursorPositionChanged: if (compact.token) compact.abandon()
+        onActiveChanged: if (!MInputMethodQuick.active && compact.folded) compact.abandon()
+        onHiddenTextChanged: if (MInputMethodQuick.hiddenText && compact.folded) compact.abandon()
+    }
+    Component.onDestruction: if (token) abandon()
+    readonly property bool slidePreview: touchSurface && touchSurface.sliding && !MInputMethodQuick.hiddenText
+    // A sibling of the layout, not a child of its Column. The native keyAt()
+    // still sees only the original rows. Forward press/release immediately.
+    property Item touchSurface: MultiPointTouchArea {
+        id: tracker
+        parent: compact.parent
+        x: compact.x
+        y: compact.y + compact.fixHeight
+        width: compact.width
+        height: compact.height - compact.fixHeight
+        z: 2
+        visible: compact.visible && !compact.folded && keyboard.layout === compact
+        enabled: visible && MInputMethodQuick.active && !keyboard.moving
+        property var contacts: ({})
+        property int fingers: 0
+        property bool overlapping: false
+        property bool sliding: false
+        readonly property int slideDelay: 100
+        Timer {
+            id: settle
+            property var pending: null
+            onTriggered: {
+                var pos = pending
+                pending = null
+                if (pos && tracker.contacts[pos.pointId] && !tracker.overlapping && tracker.fingers === 1)
+                    tracker.selectLetter(pos)
+            }
+        }
+        function stopSlide() {
+            settle.stop()
+            settle.pending = null
+            sliding = false
+        }
+
+        function mapped(p) {
+            var pos = tracker.mapToItem(keyboard, p.x, p.y)
+            var origin = contacts[p.pointId] || pos
+            return {pointId:p.pointId, x:pos.x, y:pos.y, startX:origin.x, startY:origin.y}
+        }
+        function down(points) {
+            var batch = []
+            for (var i=0; i<points.length; ++i) {
+                var p = mapped(points[i])
+                if (contacts[p.pointId]) continue
+                contacts[p.pointId] = {x:p.x, y:p.y, last:p, since:Date.now()}
+                ++fingers
+                batch.push(p)
+            }
+            if (fingers > 1) {
+                overlapping = true
+                stopSlide()
+            }
+            if (batch.length) keyboard.handlePressed(batch)
+        }
+        function hasExpandedAccents() {
+            // The preview belongs to KeyboardBase on this Sailfish version.
+            if (typeof popper !== "undefined" && popper) return popper.expanded
+            var items = keyboard.children
+            for (var i=0; i<items.length; ++i) {
+                if (items[i].expanded && typeof items[i].setActiveCell === "function") return true
+            }
+            return false
+        }
+        function selectLetter(pos) {
+            var current = keyboard.lastPressedKey
+            if (!current || typeof current.symView !== "string" || keyboard.languageSelectionPopupVisible) return
+            var target = keyboard.keyAt(pos.x, pos.y)
+            if (!target || target === current || typeof target.symView !== "string") return
+            // A few pixels inside the key keep the preview stable at seams.
+            var at = target.mapFromItem(keyboard, pos.x, pos.y)
+            if (at.x < 3 || at.x > target.width-3 || at.y < 3 || at.y > target.height-3) return
+            sliding = true
+            keyboard.closeSwipeActive = false
+            keyboard.handleUpdated([pos])
+        }
+        function movePoints(points) {
+            if (overlapping || fingers !== 1) return
+            for (var i=0; i<points.length; ++i) {
+                var p = points[i], start = contacts[p.pointId]
+                if (!start) continue
+                var age = Date.now() - start.since
+                if (keyboard.languageSelectionPopupVisible || (age >= 450 && hasExpandedAccents())) {
+                    keyboard.handleUpdated([mapped(p)])
+                    return
+                }
+                var pos = mapped(p)
+                var dx = pos.x - start.x, dy = pos.y - start.y
+                settle.stop()
+                settle.pending = null
+                if (!sliding && age < 450 && keyboard.closeSwipeActive &&
+                        !MInputMethodQuick.extensions.keyboardClosingDisabled &&
+                        dy > keyboard.closeSwipeThreshold && dy > Math.abs(dx)) {
+                    keyboard.handleUpdated([pos])
+                    return
+                }
+                // Ignore discontinuous jumps toward another thumb. Keep the
+                // last plausible sample so a return to the path still works.
+                var sx = pos.x - start.last.x, sy = pos.y - start.last.y
+                if (sx*sx + sy*sy > 80*80) return
+                start.last = pos
+                if (!sliding && dx*dx + dy*dy < 16*16) return
+                if (!sliding && age < slideDelay) {
+                    settle.pending = pos
+                    settle.interval = slideDelay - age
+                    settle.start()
+                } else selectLetter(pos)
+            }
+        }
+        function endPoints(points, cancelled) {
+            var batch = []
+            for (var i=0; i<points.length; ++i) {
+                var id = points[i].pointId
+                if (!contacts[id]) continue
+                delete contacts[id]
+                --fingers
+                batch.push({pointId:id})
+            }
+            if (!fingers) {
+                overlapping = false
+                stopSlide()
+            }
+            if (!batch.length) return
+            if (cancelled) keyboard.handleCanceled(batch)
+            else keyboard.handleReleased(batch)
+        }
+        function up(points) { endPoints(points, false) }
+        onEnabledChanged: {
+            if (!enabled && fingers) {
+                var pending = []
+                for (var id in contacts) pending.push({pointId:Number(id)})
+                endPoints(pending, true)
+            }
+        }
+        onPressed: down(touchPoints)
+        onUpdated: movePoints(touchPoints)
+        onReleased: up(touchPoints)
+        onCanceled: endPoints(touchPoints, true)
+    }
+    // Use Sailfish's standard handler for repeat, key actions, and all ordinary commits.
+    handler: InputHandler {
+        function handleKeyClick() {
+            return compact.wordClick(pressedKey.key, pressedKey.text)
+        }
+    }
+    readonly property bool canSpell: permitted && !folded && MInputMethodQuick.predictionEnabled
+        && MInputMethodQuick.surroundingTextValid
+    property string recentLetters: ""
+    property var undoEdit: null
+    property var spaceTap: null
+    readonly property int doubleSpaceMs: 400
+    property var fixes: []
+    property string selectedToken: ""
+    readonly property var lexicon: __LOCAL_LEXICON__
+    readonly property var usual: ({
+        teh:"the", hte:"the", tge:"the", adn:"and", nad:"and", thier:"their", thsi:"this",
+        taht:"that", whta:"what", waht:"what", yuo:"you", yuor:"your", becuase:"because",
+        becasue:"because", becouse:"because", beacuse:"because", alot:"a lot",
+        recieve:"receive", recieved:"received", recieving:"receiving", freind:"friend",
+        acheive:"achieve", wierd:"weird", beleive:"believe", seperate:"separate",
+        definately:"definitely", definetly:"definitely", defintely:"definitely",
+        tomorow:"tomorrow", tommorow:"tomorrow", tommorrow:"tomorrow", mesage:"message",
+        accomodate:"accommodate", accomodation:"accommodation", neccessary:"necessary",
+        necesary:"necessary", occassion:"occasion", adress:"address", untill:"until",
+        goverment:"government", enviroment:"environment", buisness:"business",
+        langauge:"language", restaraunt:"restaurant", embarassed:"embarrassed",
+        embarassing:"embarrassing", calender:"calendar", speling:"spelling",
+        misspeling:"misspelling", mispelled:"misspelled", keybaord:"keyboard",
+        comapct:"compact", accross:"across", effiecent:"efficient", alotof:"a lot of",
+        dont:"don't", doesnt:"doesn't", didnt:"didn't", couldnt:"couldn't", wont:"won't",
+        wouldnt:"wouldn't", shouldnt:"shouldn't", wasnt:"wasn't", arent:"aren't",
+        havent:"haven't", isnt:"isn't", youre:"you're", theyre:"they're", thats:"that's",
+        theres:"there's", whats:"what's", ive:"I've", didntt:"didn't", im:"I'm",
+        weve:"we've", youve:"you've", theyve:"they've", shoud:"should", woud:"would",
+        helo:"hello", frend:"friend", messsage:"message", messge:"message",
+        keybord:"keyboard", langaugee:"language", writting:"writing", thnaks:"thanks",
+        alwasy:"always", abotu:"about", woudl:"would", coudl:"could",
+        plese:"please", pleae:"please", jsut:"just", tahts:"that's", somthing:"something"
+    })
+    function frequency(w) {
+        if (w.length < 3) return -1
+        var bucket = lexicon[(w.charCodeAt(0)-97)*26 + w.charCodeAt(1)-97]
+        if (!bucket) return -1
+        var n = bucket.indexOf(" "+w.slice(2)+" ")
+        return n < 1 ? -1 : bucket.charCodeAt(n-1)-65
+    }
+    function matchCase(word, value) {
+        if (word === word.toUpperCase()) return value.toUpperCase()
+        return word.charAt(0) === word.charAt(0).toUpperCase() ?
+                value.charAt(0).toUpperCase()+value.slice(1) : value
+    }
+    function choices(word, autoMode) {
+        var w = word.toLowerCase(), n = w.length
+        if (n < 2 || n > 18 || !/^[a-z]+$/.test(w)) return []
+        if (autoMode && !/^[A-Za-z][a-z]+$/.test(word)) return []
+        if (Object.prototype.hasOwnProperty.call(usual,w)) return [matchCase(word,usual[w])]
+        if (n < (autoMode ? 5 : 3) || frequency(w) >= 0) return []
+        // Bounded edits. Only selections use the full replacement/insertion alphabet.
+        var best=[], seen={}, abc="abcdefghijklmnopqrstuvwxyz"
+        var neighbors=["qwsz","vghn","xdfv","erfcxs","wrsd","rtgvcd","tyhbvf","yujnbg","uojk","uikmnh","iolmj","opk","njk","bhjm","ipkl","ol","wa","etdf","wedxza","ryfg","yihj","cfgb","qeas","zsdc","tugh","asx"]
+        function offer(v, bonus) {
+            var f = compact.frequency(v)
+            if (f < 0) return
+            var rank = f + bonus, id="_"+v
+            if (seen[id] !== undefined && seen[id] >= rank) return
+            seen[id]=rank
+            for (var k=best.length-1;k>=0;--k) if (best[k].v===v) best.splice(k,1)
+            var j=0
+            while(j<best.length && best[j].score>=rank) ++j
+            if(j<3) best.splice(j,0,{v:v,score:rank,bonus:bonus,f:f})
+            if(best.length>3) best.pop()
+        }
+        for(var i=0;i<=n;++i) {
+            var l=w.slice(0,i), r=w.slice(i), ch=r.charAt(0)
+            if (r.length>1 && ch!==r.charAt(1)) offer(l+r.charAt(1)+ch+r.slice(2),15)
+            if (ch) {
+                var doubled=i>0 && w.charAt(i-1)===ch
+                if(!autoMode || doubled || (i>0 && i<n-1)) offer(l+r.slice(1),doubled ? 13 : 5)
+                if(autoMode) offer(l+ch+r,11)
+                var near=neighbors[ch.charCodeAt(0)-97], letters=autoMode ? near : abc
+                for (var j=0;j<letters.length;++j)
+                    offer(l+letters[j]+r.slice(1),near.indexOf(letters[j])>=0 ? 7 : 0)
+            }
+            var add=autoMode ? "aeiou" : abc
+            if(!autoMode || (i>0 && i<n)) for(var a=0;a<add.length;++a) offer(l+add[a]+r,6)
+        }
+        if(autoMode) {
+            if(!best.length || best[0].f<8 || best[0].score<21 ||
+                    (best.length>1 && best[0].score-best[1].score<6)) return []
+            if(word!==w && best[0].bonus<11) return []
+            return [matchCase(word,best[0].v)]
+        }
+        var result=[]
+        for(var b=0;b<best.length;++b) result.push(matchCase(word,best[b].v))
+        return result
+    }
+    function clearWords() {
+        spaceTap=null
+        recentLetters=""
+        undoEdit=null
+        selectedToken=""
+        if (fixes.length) fixes=[]
+    }
+    onCanSpellChanged: {
+        if (!canSpell) clearWords()
+        else if (suggestionDelay && MInputMethodQuick.hasSelection) scheduleSelection()
+    }
+    function wordClick(key, text) {
+        if (!canSpell || MInputMethodQuick.hasSelection) { clearWords(); return false }
+        var previous=spaceTap
+        if (previous) spaceTap=null
+        var old = undoEdit
+        if (old) undoEdit=null
+        if (key===Qt.Key_Backspace && old) {
+            var at=MInputMethodQuick.cursorPosition
+            if(at===old.end && MInputMethodQuick.surroundingText.slice(at-old.sent.length,at)===old.sent) {
+                recentLetters=""
+                MInputMethodQuick.sendCommit(old.raw,-old.sent.length,old.sent.length)
+                keyboard.resetShift()
+                return true
+            }
+        }
+        if (text && /^[a-zA-Z]$/.test(text)) {
+            recentLetters=(recentLetters+text).slice(-19)
+            return false
+        }
+        var word=recentLetters
+        recentLetters=""
+        if (text!==" ") return false
+        var end=MInputMethodQuick.cursorPosition, src=MInputMethodQuick.surroundingText
+        var now=Date.now()
+        if (end<1 || end>src.length || (end<src.length && !/\s/.test(src.charAt(end)))) return false
+        // Only replace a space inserted by the immediately preceding tap here.
+        if (previous && now>=previous.time && now-previous.time<=doubleSpaceMs &&
+                end===previous.end && src.slice(end-2,end)===previous.tail) {
+            undoEdit={raw:" ",sent:". ",end:end+1}
+            MInputMethodQuick.sendCommit(". ",-1,1)
+            keyboard.resetShift()
+            return true
+        }
+        if (/[a-zA-Z0-9À-ÖØ-öø-ÿ]/.test(src.charAt(end-1)))
+            spaceTap={time:now,end:end+1,tail:src.charAt(end-1)+" "}
+        if (word.length<2 || word.length>18) return false
+        var start=end-word.length
+        if(start<0 || end>src.length || src.slice(start,end)!==word ||
+                (start>0 && !/[\s(\[“"]/.test(src.charAt(start-1)))) return false
+        var answers=choices(word,true)
+        if(!answers.length) return false
+        var sent=answers[0]+" "
+        undoEdit={raw:word,sent:sent,end:start+sent.length}
+        spaceTap={time:now,end:start+sent.length,tail:sent.slice(-2)}
+        MInputMethodQuick.sendCommit(sent,-word.length,word.length)
+        keyboard.resetShift()
+        return true
+    }
+    function selection() {
+        if (!canSpell || !MInputMethodQuick.hasSelection) return ""
+        var s=MInputMethodQuick.surroundingText
+        var a=Math.min(MInputMethodQuick.cursorPosition,MInputMethodQuick.anchorPosition)
+        var b=Math.max(MInputMethodQuick.cursorPosition,MInputMethodQuick.anchorPosition)
+        if(!(a>=0 && b<=s.length && b>a && b-a<=19)) return ""
+        if((a>0 && !/[\s(\[“"]/.test(s[a-1])) || (b<s.length && /[a-zA-Z0-9_@'’\/-]/.test(s[b]) && s[b-1]!==" ")) return ""
+        var part=s.slice(a,b)
+        return /^[A-Za-z]{2,18} ?$/.test(part) ? part : ""
+    }
+    function scheduleSelection() {
+        selectedToken=""
+        if (fixes.length) fixes=[]
+        if (canSpell && MInputMethodQuick.hasSelection) {
+            spaceTap=null
+            recentLetters=""
+            undoEdit=null
+            selectionDelay.restart()
+        }
+    }
+    property QtObject suggestionDelay: Timer {
+        id: selectionDelay
+        interval: 85
+        onTriggered: {
+            var part=compact.selection()
+            compact.selectedToken=part
+            compact.fixes=part ? compact.choices(part.trim(),false) : []
+        }
+    }
+    function useFix(value) {
+        var part=selection()
+        if (!part || selectedToken!==part || fixes.indexOf(value)<0) return
+        clearWords()
+        MInputMethodQuick.sendCommit(value+(part.slice(-1)===" " ? " " : ""))
+    }
+    property QtObject selectionEvents: Connections {
+        target: MInputMethodQuick
+        onHasSelectionChanged: compact.scheduleSelection()
+        onCursorPositionChanged: if (MInputMethodQuick.hasSelection || compact.fixes.length) compact.scheduleSelection()
+        onAnchorPositionChanged: if (MInputMethodQuick.hasSelection || compact.fixes.length) compact.scheduleSelection()
+        onSurroundingTextChanged: if (MInputMethodQuick.hasSelection) compact.scheduleSelection()
+        onFocusTargetChanged: { compact.clearWords(); compact.scheduleSelection() }
+    }
+    readonly property int fixHeight: fixes.length && canSpell && MInputMethodQuick.hasSelection ? 48 : 0
+    Loader {
+        active: compact.fixHeight > 0
+        visible: active
+        height: compact.fixHeight
+        sourceComponent: Row {
+            Repeater {
+                model: compact.fixes
+                Rectangle {
+                    width: parent.width / compact.fixes.length
+                    height: 48
+                    color: choose.pressed ? Theme.highlightColor : "#182631"
+                    Label {
+                        anchors.centerIn: parent
+                        width: parent.width - 10
+                        horizontalAlignment: Text.AlignHCenter
+                        font.pixelSize: 21
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 13
+                        text: modelData
+                        color: choose.pressed ? "#172530" : "#f2f8fc"
+                    }
+                    MouseArea { id: choose; anchors.fill: parent; onClicked: compact.useFix(modelData) }
+                }
+            }
+        }
+    }
+
+
+    KeyboardRow {
+        visible: !compact.folded
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "q"; captionShifted: "Q"; symView: "1"; symView2: "€" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "w"; captionShifted: "W"; symView: "2"; symView2: "£" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "e"; captionShifted: "E"; symView: "3"; symView2: "$"; accents: "èeéêë€"; accentsShifted: "ÈEÉÊË€" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "r"; captionShifted: "R"; symView: "4"; symView2: "¥" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "t"; captionShifted: "T"; symView: "5"; symView2: "₹"; accents: "tþ"; accentsShifted: "TÞ" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "y"; captionShifted: "Y"; symView: "6"; symView2: "%"; accents: "ýy¥"; accentsShifted: "ÝY¥" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "u"; captionShifted: "U"; symView: "7"; symView2: "<"; accents: "űûùuúü"; accentsShifted: "ŰÛÙUÚÜ" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "i"; captionShifted: "I"; symView: "8"; symView2: ">"; accents: "îïìií"; accentsShifted: "ÎÏÌIÍ" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "o"; captionShifted: "O"; symView: "9"; symView2: "["; accents: "őøöôòoó"; accentsShifted: "ŐØÖÔÒOÓ" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "p"; captionShifted: "P"; symView: "0"; symView2: "]" }
+    }
+
+    KeyboardRow {
+        visible: !compact.folded
+        splitIndex: 5
+
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "a"; captionShifted: "A"; symView: "*"; symView2: "`"; accents: "aäàâáãå"; accentsShifted: "AÄÀÂÁÃÅ"}
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "s"; captionShifted: "S"; symView: "#"; symView2: "^"; accents: "sß$"; accentsShifted: "Sẞ$" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "d"; captionShifted: "D"; symView: "+"; symView2: "|"; accents: "dð"; accentsShifted: "DÐ" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "f"; captionShifted: "F"; symView: "-"; symView2: "_" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "g"; captionShifted: "G"; symView: "="; symView2: "§" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "h"; captionShifted: "H"; symView: "("; symView2: "{" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "j"; captionShifted: "J"; symView: ")"; symView2: "}" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "k"; captionShifted: "K"; symView: "!"; symView2: "¡" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "l"; captionShifted: "L"; symView: "?"; symView2: "¿" }
+    }
+
+    KeyboardRow {
+        visible: !compact.folded
+        splitIndex: 5
+
+        ShiftKey {}
+
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "z"; captionShifted: "Z"; symView: "@"; symView2: "«" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "x"; captionShifted: "X"; symView: "&"; symView2: "»" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "c"; captionShifted: "C"; symView: "/"; symView2: "\""; accents: "cç"; accentsShifted: "CÇ" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "v"; captionShifted: "V"; symView: "\\"; symView2: "“" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "b"; captionShifted: "B"; symView: "'"; symView2: "”" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "n"; captionShifted: "N"; symView: ";"; symView2: "„"; accents: "nñ"; accentsShifted: "NÑ" }
+        CharacterKey { showPopper: compact.slidePreview; pixelSize: Math.min(27, Theme.fontSizeLarge); caption: "m"; captionShifted: "M"; symView: ":"; symView2: "~" }
+
+        BackspaceKey {}
+    }
+
+    KeyboardRow {
+        visible: !compact.folded
+        SymbolKey {
+            implicitWidth: 68
+            background.radius: 7
+            background.anchors.margins: 5
+            caption: attributes.inSymView ? "ABC" : "123"
+        }
+        ContextAwareCommaKey { showPopper: false }
+        FunctionKey {
+            objectName: "dictate"
+            implicitWidth: 52
+            enabled: compact.permitted
+            background.radius: 7
+            background.anchors.margins: 5
+            background.color: Theme.highlightColor
+            background.opacity: pressed ? 0.6 : 0.95
+            icon.width: 27
+            icon.height: 27
+            icon.color: "#112b3a"
+            icon.source: "image://theme/icon-m-browser-microphone"
+            onClicked: compact.begin()
+        }
+        SpacebarKey { languageLabel: "EN" }
+        PeriodKey { showPopper: false }
+        FunctionKey {
+            objectName: "dismiss"
+            implicitWidth: 52
+            background.radius: 7
+            background.anchors.margins: 5
+            icon.width: 28
+            icon.height: 28
+            icon.source: "image://theme/icon-m-down"
+            enabled: !MInputMethodQuick.extensions.keyboardClosingDisabled
+            onClicked: if (enabled) MInputMethodQuick.userHide()
+        }
+        EnterKey {
+            implicitWidth: 66
+            background.radius: 7
+            background.anchors.margins: 5
+            icon.width: 30
+            icon.height: 30
+        }
+    }
+    Loader {
+        height: active ? 72 : 0
+        active: compact.folded
+        visible: active
+        sourceComponent: Item {
+            height: 72
+            MouseArea { anchors.fill: parent }
+            IconButton {
+                anchors.left: parent.left
+                anchors.leftMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                icon.source: "image://theme/icon-m-cancel"
+                onClicked: compact.abandon()
+            }
+            Item {
+                id: live
+                anchors.centerIn: parent
+                width: Math.min(278, parent.width-164)
+                height: 72
+                visible: compact.phase === "listening"
+                // Scale and opacity only. Audio levels come from the existing meter.
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 70; height: 70; radius: 35
+                    color: "#61ebcd"
+                    SequentialAnimation on scale {
+                        running: live.visible
+                        loops: Animation.Infinite
+                        NumberAnimation { from: 0.82; to: 1; duration: 620; easing.type: Easing.InOutSine }
+                        NumberAnimation { from: 1; to: 0.82; duration: 620; easing.type: Easing.InOutSine }
+                    }
+                    opacity: 0.42
+                }
+                Repeater {
+                    model: live.visible ? 20 : 0
+                    Rectangle {
+                        readonly property int step: index % 10
+                        width: 5; height: 44; radius: 2.5
+                        x: live.width/2 - width/2 + (index<10 ? -1 : 1)*(46+step*(live.width/2-50)/9)
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: "#81f7df"
+                        opacity: 0.98-step*0.065
+                        transform: Scale {
+                            origin.y: 22
+                            yScale: (7 + compact.level * (index%3===0 ? 7 : index%3===1 ? 3.2 : 5.1)) / 44
+                            Behavior on yScale { NumberAnimation { duration: 105 } }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 56; height: width; radius: width/2
+                color: live.visible ? "#81f7df" : Theme.highlightColor
+                visible: compact.phase !== "empty" && compact.phase !== "unavailable"
+                Rectangle {
+                    anchors.centerIn: parent
+                    visible: live.visible
+                    width: 18; height: width; radius: 4
+                    color: "#113732"
+                }
+                BusyIndicator {
+                    anchors.centerIn: parent
+                    running: compact.phase === "starting" || compact.phase === "processing"
+                    size: BusyIndicatorSize.Small
+                }
+                MouseArea { anchors.fill: parent; onClicked: compact.finish() }
+            }
+            Label {
+                anchors.centerIn: parent
+                font.pixelSize: 20
+                visible: compact.phase === "empty" || compact.phase === "unavailable"
+                text: compact.phase === "empty" ? "No speech detected" : "Voice unavailable"
+            }
+            IconButton {
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                icon.source: "image://theme/icon-m-keyboard"
+                onClicked: compact.abandon()
+            }
+        }
+    }
+
+}

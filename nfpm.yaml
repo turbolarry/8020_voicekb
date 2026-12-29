@@ -1,0 +1,397 @@
+{
+  "name": "callback-compact",
+  "arch": "arm64",
+  "platform": "linux",
+  "version": "1.0.0",
+  "release": "1",
+  "section": "User Interface",
+  "description": "8020 Voice KB with English Compact, spelling and offline dictation",
+  "license": "BSD and MIT and FUTO-Source-First and custom",
+  "maintainer": "Callback community build",
+  "depends": [
+    "droid-hal-version-f671",
+    "jolla-keyboard = 0.11.13-1.33.1.jolla",
+    "tt9-dictionary-en = 1.4-1.5.1.jolla",
+    "sqlite-libs",
+    "libstdc++",
+    "/bin/sh",
+    "feature-commodore",
+    "dconf",
+    "libsailfishapp",
+    "systemd",
+    "util-linux",
+    "qml(Nemo.Configuration)",
+    "qml(Nemo.DBus)"
+  ],
+  "contents": [
+    {
+      "src": "layouts_callback_compact.conf",
+      "dst": "/usr/share/maliit/plugins/com/jolla/layouts/layouts_callback_compact.conf",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "dst": "/usr/share/maliit/plugins/com/jolla/layouts/callback_compact.qml",
+      "type": "ghost",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "org.callback8020.Dictation.service",
+      "dst": "/usr/share/dbus-1/services/org.callback8020.Dictation.service",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "build/dictation-arm64",
+      "dst": "/usr/libexec/callback-compact/dictation-arm64",
+      "file_info": {
+        "mode": 493,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "build/futo-keyboard-voice",
+      "dst": "/usr/libexec/callback-compact/futo-keyboard-voice",
+      "file_info": {
+        "mode": 493,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "build/tiny_acft_q8_0.bin",
+      "dst": "/usr/libexec/callback-compact/tiny_acft_q8_0.bin",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "build/word-index",
+      "dst": "/usr/libexec/callback-compact/word-index",
+      "file_info": {
+        "mode": 493,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "build/head",
+      "dst": "/usr/libexec/callback-compact/head",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "build/tail",
+      "dst": "/usr/libexec/callback-compact/tail",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "UPSTREAM.md",
+      "dst": "/usr/share/licenses/callback-compact/UPSTREAM.md",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "MODIFIED-NOTICE.md",
+      "dst": "/usr/share/licenses/callback-compact/MODIFIED-NOTICE.md",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "FUTO-VOICE-SOURCE-FIRST-LICENSE.md",
+      "dst": "/usr/share/licenses/callback-compact/FUTO-VOICE-SOURCE-FIRST-LICENSE.md",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "FUTO-SOURCE-FIRST-LICENSE.md",
+      "dst": "/usr/share/licenses/callback-compact/FUTO-SOURCE-FIRST-LICENSE.md",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "GCC-RUNTIME-EXCEPTION.txt",
+      "dst": "/usr/share/licenses/callback-compact/GCC-RUNTIME-EXCEPTION.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "JOLLA-BSD-LICENSE.txt",
+      "dst": "/usr/share/licenses/callback-compact/JOLLA-BSD-LICENSE.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "NOTICE",
+      "dst": "/usr/share/licenses/callback-compact/NOTICE",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "ggml-LICENSE.txt",
+      "dst": "/usr/share/licenses/callback-compact/ggml-LICENSE.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "openai-whisper-LICENSE.txt",
+      "dst": "/usr/share/licenses/callback-compact/openai-whisper-LICENSE.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "whisper-LICENSE.txt",
+      "dst": "/usr/share/licenses/callback-compact/whisper-LICENSE.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "go-LICENSE.txt",
+      "dst": "/usr/share/licenses/callback-compact/go-LICENSE.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "godbus-LICENSE.txt",
+      "dst": "/usr/share/licenses/callback-compact/godbus-LICENSE.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "pulse-LICENSE.txt",
+      "dst": "/usr/share/licenses/callback-compact/pulse-LICENSE.txt",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "words.c",
+      "dst": "/usr/share/doc/callback-compact/words.c",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "keyboard-pre",
+      "dst": "/usr/share/doc/callback-compact/keyboard-pre",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "keyboard-post",
+      "dst": "/usr/share/doc/callback-compact/keyboard-post",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "extra.h",
+      "dst": "/usr/share/doc/callback-compact/extra.h",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "main.go",
+      "dst": "/usr/share/doc/callback-compact/bridge/main.go",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "audio.go",
+      "dst": "/usr/share/doc/callback-compact/bridge/audio.go",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "endpoint.go",
+      "dst": "/usr/share/doc/callback-compact/bridge/endpoint.go",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "go.mod",
+      "dst": "/usr/share/doc/callback-compact/bridge/go.mod",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "go.sum",
+      "dst": "/usr/share/doc/callback-compact/bridge/go.sum",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "session",
+      "dst": "/usr/share/callback-compact/session",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "user-session",
+      "dst": "/usr/share/callback-compact/user-session",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "callback-compact-voice.service",
+      "dst": "/usr/lib/systemd/user/callback-compact-voice.service",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "callback-compact.desktop",
+      "dst": "/usr/share/applications/callback-compact.desktop",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "callback-compact.qml",
+      "dst": "/usr/share/callback-compact/qml/callback-compact.qml",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "icon-86.png",
+      "dst": "/usr/share/icons/hicolor/86x86/apps/callback-compact.png",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "icon-108.png",
+      "dst": "/usr/share/icons/hicolor/108x108/apps/callback-compact.png",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "icon-128.png",
+      "dst": "/usr/share/icons/hicolor/128x128/apps/callback-compact.png",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    },
+    {
+      "src": "icon-172.png",
+      "dst": "/usr/share/icons/hicolor/172x172/apps/callback-compact.png",
+      "file_info": {
+        "mode": 420,
+        "owner": "root",
+        "group": "root"
+      }
+    }
+  ],
+  "rpm": {
+    "compression": "gzip",
+    "buildhost": "community-build"
+  },
+  "scripts": {
+    "preinstall": "keyboard-pre",
+    "postinstall": "keyboard-post",
+    "preremove": "keyboard-remove"
+  }
+}

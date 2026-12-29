@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=8020 Voice KB
+Comment=Check English Compact and learn the keyboard controls
+Icon=callback-compact
+Exec=sailfish-qml callback-compact
+Categories=Settings;Utility;
+
+[X-Sailjail]
+Permissions=
+OrganizationName=org.callback8020
+ApplicationName=voicekb
